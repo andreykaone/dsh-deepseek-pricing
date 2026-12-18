@@ -1,0 +1,3 @@
+- insert:
+    - id: deepseek-pricing
+      name: '@local/deepseek-pricing'

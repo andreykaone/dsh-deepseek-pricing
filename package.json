@@ -1,0 +1,43 @@
+{
+  "name": "@local/deepseek-pricing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adds a peak/off-peak pricing pill and adds time-aware chat cost (USD, RUB, CNY) to the built-in Token usage dialog; prices, model version, peak windows, and exchange rates are fetched and cached in the Host process.",
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "pricing.js",
+    "cost.js",
+    "fx.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSeek API pricing",
+    "description": "Adds a compact pill below the message composer with a peak/off-peak icon, the current status, and the time until the next change. Prices, the current deepseek-flash model version, and peak-hour windows are fetched by the plugin's Host half from the official DeepSeek pricing page and cached for five minutes. Click the pill for the price table, the schedule in MSK (GMT+3), and the source link. Prices are in USD per 1M tokens. Chinese public holiday dates are built in for 2026-2027; the countdown may be off on later holidays. The detail window closes with Escape, the pill, or a click outside."
+  }
+}
