@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek API pricing",
-    "description": "Adds a compact pill below the message composer with a peak/off-peak icon, the current status, and the time until the next change. Prices, the current deepseek-flash model version, and peak-hour windows are fetched by the plugin's Host half from the official DeepSeek pricing page and cached for five minutes. Click the pill for the price table, the schedule in MSK (GMT+3), and the source link. Prices are in USD per 1M tokens. Chinese public holiday dates are built in for 2026-2027; the countdown may be off on later holidays. The detail window closes with Escape, the pill, or a click outside."
+    "description": "Adds a compact pill below the message composer with the current peak/off-peak status, a countdown to the next switch, and a details window with the official DeepSeek price table, MSK (GMT+3) schedule, and source link. Token usage shows chat cost in USD, RUB, and CNY in its dialog; the dock pill shows the main chat cost in rubles and, after a slash, the total with all subagents. Its Chats section lists the main chat, up to five subagents, the remaining subagents combined, and a total. Prices, model versions, and peak windows are fetched from the official DeepSeek pricing page and cached by the Host for five minutes; CBR daily exchange rates are fetched and cached for one hour. Chinese public holidays are built in for 2026-2027, so the countdown may be off on later holidays. The detail window closes with Escape, the pill, or a click outside."
   }
 }

@@ -26,6 +26,7 @@ const lastSampleSchema = z.object({
 }).strict();
 
 const stateSchema = z.object({
+  inheritedEventCount: z.number().int().nonnegative(),
   currentModel: z.string().nullable(),
   attempt: attemptSchema.nullable(),
   last: lastSampleSchema.nullable(),
@@ -133,10 +134,20 @@ function sameSample(left, right) {
  */
 export const deepseekCostProjection = {
   key: COST_PROJECTION_KEY,
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema,
-  init: () => ({ currentModel: null, attempt: null, last: null, models: {} }),
+  init: (_header, inheritedEventCount = 0) => ({
+    inheritedEventCount,
+    currentModel: null,
+    attempt: null,
+    last: null,
+    models: {},
+  }),
   apply: (state, event) => {
+    // A fork subagent inherits its parent's completed turns as context. Those
+    // seeded events are not usage of the child and must not be counted again.
+    if (event.seq < state.inheritedEventCount) return state;
+
     if (event.type === 'request/header') {
       const model = event.data?.header?.config?.model;
       if (typeof model === 'string' && model !== '' && model !== state.currentModel) {

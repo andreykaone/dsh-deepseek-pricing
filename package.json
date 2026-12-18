@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Adds a peak/off-peak pricing pill and adds time-aware chat cost (USD, RUB, CNY) to the built-in Token usage dialog; prices, model version, peak windows, and exchange rates are fetched and cached in the Host process.",
+  "description": "Adds a peak/off-peak pricing pill and time-aware chat cost: the usage pill shows the main chat cost in rubles and the total with all subagents after a slash, and the Token usage dialog breaks the cost down by main chat and subagents (first five, the rest combined, and a total) alongside USD, RUB, and CNY. Prices, model versions, peak windows, and CBR exchange rates are fetched and cached in the Host process.",
   "engines": {
     "dsh": "^0.3.0-rc.4"
   },

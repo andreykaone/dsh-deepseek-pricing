@@ -7,6 +7,8 @@ window.__ModuleLoader__.load({
     const ROUTE_PATH = '/dsh-deepseek-pricing/pricing';
     const SOURCE_PAGE_URL = 'https://api-docs.deepseek.com/quick_start/pricing/';
     const REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+    const COST_PROJECTION_KEY = 'deepseekPricing.cost';
+    const SUBAGENT_ROW_LIMIT = 5;
 
     const ROW_KEYS = ['hit', 'miss', 'out'];
 
@@ -345,6 +347,66 @@ window.__ModuleLoader__.load({
       return text;
     }
 
+    function formatChatCostRub(costUsd, usdRub, localeId) {
+      if (!Number.isFinite(costUsd) || !(Number.isFinite(usdRub) && usdRub > 0)) return null;
+      const rub = costUsd * usdRub;
+      return localizedNumber(rub, rubCostDigits(rub), localeId) + ' ₽';
+    }
+
+    /**
+     * Flatten every known subagent descendant in parent-catalog pre-order.
+     * The names and labels come from each parent's `subagentCatalog` projection;
+     * the cost is that child session's `deepseekPricing.cost` view, when loaded.
+     */
+    function collectSubagentRows(projectionsBySession, rootSessionId) {
+      const rows = [];
+      if (!projectionsBySession || typeof projectionsBySession !== 'object') return rows;
+      const visited = new Set([rootSessionId]);
+      const visit = (parentId, parentPath) => {
+        const parent = projectionsBySession[parentId];
+        const catalog = parent && parent.values && Array.isArray(parent.values.subagentCatalog)
+          ? parent.values.subagentCatalog
+          : null;
+        if (catalog === null) return;
+        for (const entry of catalog) {
+          if (!entry || typeof entry.id !== 'string' || entry.id === '' || visited.has(entry.id)) continue;
+          visited.add(entry.id);
+          // External provider runs have no local Session cost projection.
+          if (entry.mode === 'external') continue;
+          const name = typeof entry.name === 'string' && entry.name !== '' ? entry.name : null;
+          const path = name === null || parentPath === null
+            ? null
+            : parentPath === ''
+              ? name
+              : parentPath + '/' + name;
+          const label = typeof entry.label === 'string' && entry.label !== '' ? entry.label : null;
+          const child = projectionsBySession[entry.id];
+          const childValues = child && child.values ? child.values : null;
+          rows.push({
+            id: entry.id,
+            displayName: label || path || name || entry.id,
+            costByModel: childValues ? childValues[COST_PROJECTION_KEY] : undefined,
+          });
+          visit(entry.id, path);
+        }
+      };
+      visit(rootSessionId, '');
+      return rows;
+    }
+
+    /**
+     * A subagent's cost view is an empty object before its first usage sample.
+     * That is a real zero cost, unlike an absent projection or an unknown model.
+     */
+    function subagentCostUsd(costByModel, windows, models) {
+      if (costByModel === null || typeof costByModel !== 'object') return null;
+      if (!Array.isArray(windows) || windows.length === 0 || !Array.isArray(models) || models.length === 0) {
+        return null;
+      }
+      if (Object.keys(costByModel).length === 0) return 0;
+      return computeChatCostUsd(costByModel, windows, models);
+    }
+
     function databaseGlyph() {
       return h(
         'svg',
@@ -413,6 +475,11 @@ window.__ModuleLoader__.load({
       'usage.costNote': 'Request-time peak/off-peak rates · CBR: $1 = {usdRate} ₽, CNY 1 = {cnyRate} ₽ · {date}',
       'usage.costNoteNoRate': 'Request-time peak/off-peak rates · CBR rates are unavailable.',
       'usage.costUnavailable': 'Cost is unavailable for this session.',
+      'usage.chats': 'Chats',
+      'usage.mainChat': 'Main chat',
+      'usage.otherSubagents': 'Other subagents ({count})',
+      'usage.total': 'Total',
+      'usage.costPair': 'Chat cost {main} / with subagents {total}',
     };
 
     const RU = {
@@ -453,6 +520,11 @@ window.__ModuleLoader__.load({
       'usage.costNote': 'Тариф на момент начала запроса · ЦБ РФ: $1 = {usdRate} ₽, 1 CNY = {cnyRate} ₽ · {date}',
       'usage.costNoteNoRate': 'Тариф на момент начала запроса · Курсы ЦБ РФ недоступны.',
       'usage.costUnavailable': 'Стоимость для этого чата недоступна.',
+      'usage.chats': 'Чаты',
+      'usage.mainChat': 'Основной чат',
+      'usage.otherSubagents': 'Остальные субагенты ({count})',
+      'usage.total': 'Итого',
+      'usage.costPair': 'Стоимость чата {main} / с субагентами {total}',
     };
 
     const CSS = `
@@ -783,6 +855,48 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
         font-variant-numeric: tabular-nums;
         text-align: right;
+      }
+      .dsu-cost-slash { color: var(--dsw-alias-separator-primary); }
+      .dsu-chats {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
+      }
+      .dsu-chats-title {
+        margin: 0 0 6px;
+        color: var(--dsw-alias-label-tertiary);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 16px;
+      }
+      .dsu-chat-details {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 16px;
+        margin: 0;
+        color: var(--dsw-alias-label-tertiary);
+      }
+      .dsu-chat-details dt,
+      .dsu-chat-details dd {
+        min-width: 0;
+        margin: 0;
+      }
+      .dsu-chat-details dt { overflow-wrap: anywhere; }
+      .dsu-chat-details dd {
+        color: var(--dsw-alias-label-secondary);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        white-space: nowrap;
+      }
+      .dsu-chat-total {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 2px;
+        padding-top: 6px;
+        color: var(--dsw-alias-label-primary);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
       }
       .dsu-note {
         margin-top: 10px;
@@ -1235,11 +1349,67 @@ window.__ModuleLoader__.load({
         const rootRef = React.useRef(null);
         const triggerRef = React.useRef(null);
         const panelRef = React.useRef(null);
+        const projectionsBySession = props.useSessions((state) => state.projectionsBySession);
+        const projectionRequests = React.useRef({ sessionId: null, ids: new Set(), failed: new Set() });
+        const projectionPanelWasOpen = React.useRef(false);
 
         React.useEffect(
           () => ctx.locale.subscribe(() => bumpLocale((value) => (value + 1) % 1000000)),
           []
         );
+
+        React.useEffect(() => {
+          if (typeof props.sessionId !== 'string' || props.sessionId === '') return;
+          if (!projectionsBySession) return;
+          const sessionsService = ctx.sessions;
+          if (!sessionsService || typeof sessionsService.refreshProjections !== 'function') return;
+          const requests = projectionRequests.current;
+          if (requests.sessionId !== props.sessionId) {
+            requests.sessionId = props.sessionId;
+            requests.ids = new Set();
+            requests.failed = new Set();
+          }
+          const panelWasOpen = projectionPanelWasOpen.current;
+          projectionPanelWasOpen.current = open;
+          if (open && !panelWasOpen) {
+            for (const id of [...requests.ids]) {
+              const snapshot = projectionsBySession[id];
+              if (requests.failed.has(id) || (snapshot && snapshot.state === 'error')) {
+                requests.ids.delete(id);
+                requests.failed.delete(id);
+              }
+            }
+          }
+          const request = (id) => {
+            if (requests.ids.has(id)) return;
+            requests.ids.add(id);
+            Promise.resolve(sessionsService.refreshProjections(id)).catch((error) => {
+              requests.failed.add(id);
+              console.warn('[deepseek-pricing] could not load projections for child session ' + id, error);
+            });
+          };
+          const seen = new Set([props.sessionId]);
+          const queue = [props.sessionId];
+          while (queue.length > 0) {
+            const parentId = queue.shift();
+            const snapshot = projectionsBySession[parentId];
+            const values = snapshot && snapshot.values ? snapshot.values : null;
+            const catalog = values && Array.isArray(values.subagentCatalog) ? values.subagentCatalog : null;
+            if (catalog === null) {
+              request(parentId);
+              continue;
+            }
+            if (parentId !== props.sessionId && (!values || !Object.prototype.hasOwnProperty.call(values, COST_PROJECTION_KEY))) {
+              request(parentId);
+            }
+            for (const entry of catalog) {
+              if (!entry || typeof entry.id !== 'string' || entry.id === '' || seen.has(entry.id)) continue;
+              seen.add(entry.id);
+              if (entry.mode === 'external') continue;
+              queue.push(entry.id);
+            }
+          }
+        }, [projectionsBySession, props.sessionId, open]);
 
         const updatePosition = React.useCallback(() => {
           const node = rootRef.current;
@@ -1304,7 +1474,6 @@ window.__ModuleLoader__.load({
           count: formatUsageExactTokens(total, tChat),
         });
         const title = tChat('stats.dialog.usageTitle');
-        const fullReading = cacheHitText === null ? totalText : totalText + ' · ' + cacheHitText;
         const localeId = ctx.locale.getLocale().active;
         const windows = pricing && pricing.schedule && Array.isArray(pricing.schedule.utcWindows)
           ? pricing.schedule.utcWindows
@@ -1318,6 +1487,23 @@ window.__ModuleLoader__.load({
         const cnyRate = pricing && pricing.fx && Number.isFinite(pricing.fx.cnyRub)
           ? pricing.fx.cnyRub
           : null;
+        const costRubText = formatChatCostRub(costUsd, usdRate, localeId) ?? '— ₽';
+        const subagentRows = collectSubagentRows(projectionsBySession, props.sessionId)
+          .map((row) => ({
+            ...row,
+            costUsd: pricing === null
+              ? null
+              : subagentCostUsd(row.costByModel, windows, pricing.models),
+          }));
+        const subagentsTotalUsd = subagentRows.every((row) => row.costUsd !== null)
+          ? subagentRows.reduce((sum, row) => sum + row.costUsd, 0)
+          : null;
+        const totalUsd = costUsd !== null && subagentsTotalUsd !== null
+          ? costUsd + subagentsTotalUsd
+          : null;
+        const totalCostRubText = formatChatCostRub(totalUsd, usdRate, localeId) ?? '— ₽';
+        const costPairLabel = t('usage.costPair', { main: costRubText, total: totalCostRubText });
+        const fullReading = [totalText, cacheHitText, costPairLabel].filter(Boolean).join(' · ');
         const costText = costUsd === null ? '—' : formatChatCost(costUsd, usdRate, cnyRate, localeId);
 
         let costNote = null;
@@ -1385,6 +1571,41 @@ window.__ModuleLoader__.load({
           )
         );
 
+        const shownSubagentRows = subagentRows.slice(0, SUBAGENT_ROW_LIMIT);
+        const remainingSubagentRows = subagentRows.slice(SUBAGENT_ROW_LIMIT);
+        const remainingSubagentsUsd = remainingSubagentRows.length === 0
+          ? 0
+          : remainingSubagentRows.every((row) => row.costUsd !== null)
+            ? remainingSubagentRows.reduce((sum, row) => sum + row.costUsd, 0)
+            : null;
+        const remainingSubagentsRubText = formatChatCostRub(remainingSubagentsUsd, usdRate, localeId) ?? '— ₽';
+        const chatRows = [
+          h(React.Fragment, { key: 'chat-main' },
+            h('dt', null, t('usage.mainChat')),
+            h('dd', { title: costUsd === null ? t('usage.costUnavailable') : undefined }, costRubText)
+          ),
+        ];
+        for (const row of shownSubagentRows) {
+          chatRows.push(
+            h(React.Fragment, { key: 'chat-' + row.id },
+              h(
+                'dt',
+                { title: row.displayName },
+                row.displayName
+              ),
+              h('dd', null, formatChatCostRub(row.costUsd, usdRate, localeId) ?? '— ₽')
+            )
+          );
+        }
+        if (remainingSubagentRows.length > 0) {
+          chatRows.push(
+            h(React.Fragment, { key: 'chat-remaining' },
+              h('dt', null, t('usage.otherSubagents', { count: remainingSubagentRows.length })),
+              h('dd', null, remainingSubagentsRubText)
+            )
+          );
+        }
+
         const toggle = () => {
           if (open) {
             setOpen(false);
@@ -1419,7 +1640,15 @@ window.__ModuleLoader__.load({
               cacheHitText === null
                 ? null
                 : h('span', { className: 'dsu-sep', 'aria-hidden': true }, '·'),
-              cacheHitText
+              cacheHitText,
+              h('span', { className: 'dsu-sep', 'aria-hidden': true }, '·'),
+              h(
+                'span',
+                { className: 'dsu-chat-cost' },
+                costRubText,
+                h('span', { className: 'dsu-cost-slash', 'aria-hidden': true }, ' / '),
+                totalCostRubText
+              )
             )
           ),
           open && position !== null
@@ -1452,6 +1681,18 @@ window.__ModuleLoader__.load({
                     { className: 'dsu-details', 'data-session-stats-usage': true },
                     detailRows
                   ),
+                  h(
+                    'section',
+                    { className: 'dsu-chats' },
+                    h('h3', { className: 'dsu-chats-title' }, t('usage.chats')),
+                    h('dl', { className: 'dsu-chat-details', 'data-chat-costs': true }, chatRows),
+                    h(
+                      'div',
+                      { className: 'dsu-chat-total' },
+                      h('span', null, t('usage.total')),
+                      h('span', null, totalCostRubText)
+                    )
+                  ),
                   costNote === null ? null : h('div', { className: 'dsu-note' }, costNote)
                 )
               )
@@ -1461,7 +1702,7 @@ window.__ModuleLoader__.load({
 
       return function DeepSeekUsageWidget(props) {
         const usage = props.useProjection('tokenUsage');
-        const costByModel = props.useProjection('deepseekPricing.cost');
+        const costByModel = props.useProjection(COST_PROJECTION_KEY);
         if (usage === undefined || usage === null) return null;
         if (usageBilledInputTokens(usage) === 0 && !usage.outputTokens) return null;
         return h(UsagePill, { ...props, usage, costByModel });
@@ -1469,7 +1710,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'sessions'],
       apply(ctx) {
         ctx.effect(() => {
           const disposeEn = ctx.locale.register(NS, 'en', EN);
